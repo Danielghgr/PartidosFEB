@@ -14,10 +14,10 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent
 DIR_DATOS = RAIZ / "data"
 
-MODO = os.environ.get("FEB_MODO", "rapido")
+MODO = os.environ.get("FEB_MODO", "prueba")
 
 # Pon aquí un correo de contacto: es buena práctica identificarse ante el servidor.
-USER_AGENT = "feb-partidos/0.1 (proyecto personal; contacto: TU_CORREO@ejemplo.com)"
+USER_AGENT = os.environ.get("FEB_USER_AGENT") or "feb-partidos/0.1 (proyecto personal; contacto: TU_CORREO@ejemplo.com)"
 PAUSA = float(os.environ.get("FEB_PAUSA", "1.0"))   # segundos entre peticiones
 
 URL_PARTIDO = "https://baloncestoenvivo.feb.es/partido/{id}"

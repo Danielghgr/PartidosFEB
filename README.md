@@ -61,3 +61,24 @@ Probarla en local a mano (NO sirve abrir index.html con doble clic: el navegador
     3. En la terminal de PyCharm:  python -m http.server 8000 --directory web
     4. Abre http://localhost:8000 en el navegador (para probarla en el móvil: http://IP_DEL_PC:8000 en la misma wifi;
        "cerca de mí" solo funciona en https o localhost).
+
+## Publicación automática (GitHub Actions + GitHub Pages)
+Workflows en `.github/workflows/`:
+- `actualizar.yml`: 1 ejecución COMPLETA al día (04:30 UTC) y 2 RÁPIDAS (10:00 y 15:00 UTC). También se puede lanzar
+  a mano desde la pestaña Actions. Pasos: restaurar la BD -> actualizar.py -> exportar.py -> guardar la BD -> publicar la web.
+  Si actualizar.py falla o detecta una anomalía, NO se guarda ni se publica nada (la web sigue con los últimos datos buenos).
+- `pruebas.yml`: ejecuta test_offline.py en cada push.
+
+La base de datos no va en la rama principal: se guarda en la rama `datos` con un único commit que se reescribe
+en cada ejecución (el repositorio no crece). `data/lugares_manual.csv` SÍ debe estar en la rama principal.
+
+### Puesta en marcha (una sola vez)
+1. Crea un repositorio PÚBLICO en GitHub y sube el proyecto (rama `main`). Comprueba con `git status` que
+   `data/lugares_manual.csv` está incluido y que no hay ningún .sqlite.
+2. Settings > Pages > Build and deployment > Source: **GitHub Actions**.
+3. Settings > Actions > General > Workflow permissions: **Read and write permissions**.
+4. (Recomendado) Settings > Secrets and variables > Actions > Variables > New repository variable:
+   `FEB_USER_AGENT` = `feb-partidos/0.1 (proyecto personal; contacto: tu_correo@ejemplo.com)`.
+   Así tu correo no queda publicado en el código.
+5. Pestaña Actions > "Actualizar datos y publicar web" > Run workflow > modo **completo** (la primera vez, ~20-30 min).
+6. Cuando termine en verde, la web estará en https://TU_USUARIO.github.io/NOMBRE_DEL_REPOSITORIO/

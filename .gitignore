@@ -1,0 +1,10 @@
+__pycache__/
+.idea/
+.venv/
+venv/
+*.pyc
+.DS_Store
+# La base de datos NO va en la rama principal: vive en la rama 'datos' (la gestiona el workflow)
+*.sqlite
+# Los JSON se generan en cada ejecución y se publican con GitHub Pages
+web/data/
