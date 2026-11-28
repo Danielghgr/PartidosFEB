@@ -1,0 +1,15 @@
+{
+  "name": "Partidos de baloncesto FEB",
+  "short_name": "Partidos FEB",
+  "description": "Encuentra partidos de baloncesto de la FEB por municipio, fecha y horario.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#f5f5f4",
+  "theme_color": "#e8590c",
+  "lang": "es",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

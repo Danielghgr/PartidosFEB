@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Partidos de baloncesto FEB</title>
+  <meta name="description" content="Encuentra partidos de baloncesto de la FEB (Primera, Segunda y Tercera FEB, ligas femeninas y Liga U) por municipio, fecha y horario.">
+  <meta name="theme-color" content="#e8590c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="cabecera">
+    <h1>Partidos de baloncesto FEB</h1>
+    <p id="actualizado" class="sub">Cargando datos…</p>
+  </header>
+
+  <main>
+    <details id="filtros" class="panel">
+      <summary>Filtros <span id="nFiltros" class="contador" hidden></span></summary>
+
+      <div class="grupo">
+        <h2>Día</h2>
+        <div class="chips" id="chipsDia">
+          <button type="button" class="chip" data-preset="hoy" aria-pressed="false">Hoy</button>
+          <button type="button" class="chip" data-preset="manana" aria-pressed="false">Mañana</button>
+          <button type="button" class="chip" data-preset="finde" aria-pressed="false">Fin de semana</button>
+          <button type="button" class="chip" data-preset="7dias" aria-pressed="false">7 días</button>
+          <button type="button" class="chip" data-preset="todo" aria-pressed="true">Todos</button>
+        </div>
+        <div class="fila">
+          <label>Desde <input type="date" id="desde" autocomplete="off"></label>
+          <label>Hasta <input type="date" id="hasta" autocomplete="off"></label>
+        </div>
+      </div>
+
+      <div class="grupo">
+        <h2>Hora</h2>
+        <div class="chips" id="chipsHora">
+          <button type="button" class="chip" data-franja="manana" aria-pressed="false">Mañana <small>hasta 15:00</small></button>
+          <button type="button" class="chip" data-franja="tarde" aria-pressed="false">Tarde <small>desde 15:00</small></button>
+        </div>
+        <div class="fila">
+          <label>Entre las <input type="time" id="horaDesde" autocomplete="off"></label>
+          <label>y las <input type="time" id="horaHasta" autocomplete="off"></label>
+        </div>
+      </div>
+
+      <div class="grupo">
+        <h2>Dónde</h2>
+        <div class="fila">
+          <label>Provincia
+            <select id="provincia" autocomplete="off"><option value="">Todas</option></select>
+          </label>
+          <label>Municipio
+            <input type="text" id="municipio" list="listaMunicipios" placeholder="Escribe un municipio" autocomplete="off">
+          </label>
+          <datalist id="listaMunicipios"></datalist>
+        </div>
+        <div class="fila">
+          <button type="button" id="btnCerca" class="chip" aria-pressed="false">📍 Cerca de mí</button>
+          <label class="inline">Radio
+            <select id="radio" autocomplete="off">
+              <option value="5">5 km</option>
+              <option value="10">10 km</option>
+              <option value="20" selected>20 km</option>
+              <option value="40">40 km</option>
+            </select>
+          </label>
+        </div>
+        <p id="msgCerca" class="nota" hidden></p>
+      </div>
+
+      <div class="grupo">
+        <h2>Qué</h2>
+        <input type="search" id="q" placeholder="Equipo, pabellón, competición…" autocomplete="off">
+        <input type="search" id="arbitro" list="listaArbitros" placeholder="Árbitro (apellido o nombre)" autocomplete="off">
+        <datalist id="listaArbitros"></datalist>
+        <div class="chips" id="chipsGenero">
+          <button type="button" class="chip" data-genero="M" aria-pressed="false">Masculino</button>
+          <button type="button" class="chip" data-genero="F" aria-pressed="false">Femenino</button>
+        </div>
+        <div class="chips" id="chipsComp"></div>
+      </div>
+
+      <button type="button" id="btnReset" class="enlace">Quitar todos los filtros</button>
+    </details>
+
+    <p id="estado" class="estado" aria-live="polite"></p>
+    <div id="lista"></div>
+    <button type="button" id="btnMas" class="mas" hidden>Mostrar más partidos</button>
+  </main>
+
+  <footer class="pie">
+    <p>Datos de la <a href="https://baloncestoenvivo.feb.es" target="_blank" rel="noopener">Federación Española de Baloncesto</a>.
+      Proyecto independiente, sin relación oficial con la FEB. Horarios, pabellones y designaciones pueden cambiar:
+      confirma siempre en la web oficial del partido antes de desplazarte.</p>
+  </footer>
+
+  <noscript><p class="estado">Esta página necesita JavaScript para mostrar los partidos.</p></noscript>
+  <script src="app.js"></script>
+</body>
+</html>
