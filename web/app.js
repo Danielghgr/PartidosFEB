@@ -263,7 +263,7 @@ if (typeof document !== "undefined") {
     function marcador(g) {
       const n = g.partidos.length;
       const mk = L.marker([g.lat, g.lon], {
-        icon: L.divIcon({ className: "pin " + (g.aprox ? "aprox" : "exacto"), html: String(n), iconSize: [30, 30] }),
+        icon: L.divIcon({ className: "pin " + (g.aprox ? "aprox" : "exacto"), html: `<div>${n}</div>`, iconSize: [30, 30] }),
         numPartidos: n, title: `${g.municipio}: ${n} ${n === 1 ? "partido" : "partidos"}`,
       });
       mk.bindPopup(contenidoPopup(g), { maxWidth: 300, maxHeight: 280 });
