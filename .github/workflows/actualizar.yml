@@ -14,11 +14,6 @@ on:
         options: [rapido, completo]
         default: rapido
 
-permissions:
-  contents: write   # guardar la base de datos en la rama "datos"
-  pages: write      # publicar la web
-  id-token: write   # necesario para desplegar en GitHub Pages
-
 # Si una ejecución tarda más de lo previsto, la siguiente espera en vez de pisarla.
 concurrency:
   group: actualizar-y-publicar
@@ -28,9 +23,8 @@ jobs:
   actualizar:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment:
-      name: github-pages
-      url: ${{ steps.despliegue.outputs.page_url }}
+    permissions:
+      contents: write   # guardar la base de datos en la rama "datos" y el commit anti-desactivación
     env:
       FEB_MODO: ${{ github.event_name == 'workflow_dispatch' && inputs.modo || (github.event.schedule == '30 4 * * *' && 'completo' || 'rapido') }}
       # Variable opcional del repositorio (Settings > Secrets and variables > Actions > Variables)
@@ -65,17 +59,10 @@ jobs:
       - name: Guardar la base de datos
         run: bash .github/scripts/guardar_estado.sh
 
-      - name: Configurar GitHub Pages
-        uses: actions/configure-pages@v6
-
-      - name: Preparar la web
+      - name: Preparar la web para publicarla
         uses: actions/upload-pages-artifact@v5
         with:
           path: web
-
-      - name: Publicar la web
-        id: despliegue
-        uses: actions/deploy-pages@v5
 
       # GitHub desactiva los workflows programados de un repositorio sin actividad durante 60 días.
       # Si el último commit de la rama principal tiene más de 45 días, se añade uno vacío.
@@ -89,3 +76,22 @@ jobs:
             git commit --allow-empty -m "Mantener activo el programa de actualización"
             git push origin HEAD:${{ github.event.repository.default_branch }}
           fi
+
+  # La publicación va en un trabajo aparte (como recomienda GitHub): arranca cuando el archivo ya está
+  # subido y, si falla, se puede repetir con "Re-run failed jobs" sin volver a consultar a la FEB.
+  desplegar:
+    needs: actualizar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write      # publicar en GitHub Pages
+      id-token: write   # verificar el origen de la publicación
+      actions: read     # localizar el archivo subido por el trabajo anterior
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - name: Publicar la web
+        id: despliegue
+        uses: actions/deploy-pages@v5
