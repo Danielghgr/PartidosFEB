@@ -149,6 +149,33 @@ def pruebas_unitarias():
     assert lugares._coordenadas({"coordenadas": "10, 10"}) is None                  # fuera de España
     print("OK CSV manual y plantilla de revisión")
 
+    # ---- municipios: homónimos, CSV manual y plantilla
+    con2 = db.conectar("prueba")
+    for i, (mun, lat, lon) in enumerate([("A", 42.0, -8.0), ("B", 42.1, -8.1), ("C", 41.9, -7.9), ("D", 42.2, -8.2),
+                                         ("Homonimo", 37.4, -5.98)]):     # Sevilla en lugar de Galicia: ~540 km de la mediana
+        con2.execute("INSERT INTO municipios_geo VALUES (?,?,?,?,?,?,?,?)",
+                     (f"{mun.lower()}|pontevedra", mun, "Pontevedra", lat, lon, "municipio", f"{mun}, algo", "x"))
+        con2.execute("INSERT INTO sedes (sede_id, pista, municipio, provincia) VALUES (?,?,?,?)", (f"s{i}", f"P{i}", mun, "Pontevedra"))
+    con2.execute("INSERT INTO sedes (sede_id, pista, municipio, provincia, lat, lon, precision) VALUES ('sm','PM','A','Pontevedra',1,2,'manual')")
+    con2.commit()
+    at = lugares.detectar_atipicos(con2)
+    assert list(at) == [("Homonimo", "Pontevedra")] and at[("Homonimo", "Pontevedra")] > 500, at
+    assert lugares.propagar_municipios(con2) == 5                       # la sede 'manual' no se toca
+    assert tuple(con2.execute("SELECT lat, lon, precision FROM sedes WHERE sede_id='sm'").fetchone()) == (1, 2, "manual")
+    assert tuple(con2.execute("SELECT lat, precision FROM sedes WHERE sede_id='s0'").fetchone()) == (42.0, "municipio")
+    config.ARCHIVO_MUNICIPIOS_MANUAL = config.DIR_DATOS / "municipios_manual.csv"
+    assert lugares.plantilla_municipios(con2, config.ARCHIVO_MUNICIPIOS_MANUAL) is True
+    assert lugares.plantilla_municipios(con2, config.ARCHIVO_MUNICIPIOS_MANUAL) is False
+    filas = config.ARCHIVO_MUNICIPIOS_MANUAL.read_text(encoding="utf-8-sig").splitlines()
+    assert filas[0].startswith("municipio;provincia;aviso;encontrado_como") and filas[1].startswith("Homonimo;Pontevedra;a "), filas[:2]
+    # corrección manual del homónimo (formato Google Maps) -> se aplica y se propaga a la sede
+    config.ARCHIVO_MUNICIPIOS_MANUAL.write_text('municipio;provincia;coordenadas\nHomonimo;Pontevedra;"42,0500, -8,0500"\n', encoding="utf-8-sig")
+    resultado = lugares.procesar_municipios(con2, "x")
+    assert resultado["manuales"] == 1 and not resultado["atipicos"], resultado
+    assert tuple(con2.execute("SELECT lat, lon, precision FROM sedes WHERE municipio='Homonimo'").fetchone()) == (42.05, -8.05, "municipio")
+    assert con2.execute("SELECT precision FROM municipios_geo WHERE municipio='Homonimo'").fetchone()[0] == "manual"
+    print("OK municipios: atípicos, manuales y propagación")
+
     # Migración de una BD antigua (sin columnas fase/municipio/sede_id)
     ruta = Path(tempfile.mkdtemp()) / "vieja.sqlite"
     vieja = sqlite3.connect(ruta)
@@ -166,12 +193,15 @@ def main():
     actualizar.hoy = lambda: date(2026, 11, 27)
     config.DIR_DATOS = Path(tempfile.mkdtemp())
     config.ARCHIVO_LUGARES_MANUAL = config.DIR_DATOS / "lugares_manual.csv"
+    config.ARCHIVO_MUNICIPIOS_MANUAL = config.DIR_DATOS / "municipios_manual.csv"
     consultas = []
 
     def nominatim_falso(q):
         consultas.append(q)
         if q.startswith("Pabellón Alfredo Espiniella"):        # el buscador encuentra el pabellón
             return (40.4967, -3.8776)
+        if q == "La Roda, Albacete, España":                    # municipio fuera de Madrid (con nombre encontrado)
+            return (39.2087, -2.1585, "La Roda, Albacete, Castilla-La Mancha, España")
         return None
     lugares.consultar_nominatim = nominatim_falso
     config.COMPETICIONES = [{"id": 99, "nombre": "Liga Falsa", "url": "http://falso/resultados", "genero": "M"}]
@@ -201,8 +231,12 @@ def main():
     sedes = {r[0]: tuple(r[1:]) for r in con.execute("SELECT municipio, provincia, lat, lon, precision FROM sedes")}
     assert len(sedes) == 2, sedes
     assert sedes["Las Rozas de Madrid"] == ("Madrid", 40.4967, -3.8776, "pabellon"), sedes
-    assert sedes["La Roda"][3] is None and sedes["La Roda"][2] is None, "solo se geolocaliza Madrid"
-    assert len(consultas) == 1, consultas
+    assert sedes["La Roda"] == ("Albacete", 39.2087, -2.1585, "municipio"), sedes["La Roda"]   # fuera de Madrid: centro del municipio
+    assert sedes["Las Rozas de Madrid"][3] == "pabellon", "en Madrid sigue siendo la coordenada del pabellón"
+    assert len(consultas) == 2, consultas       # 1 pabellón de Madrid + 1 municipio
+    enc = con.execute("SELECT encontrado, precision FROM municipios_geo WHERE municipio='La Roda'").fetchone()
+    assert tuple(enc) == ("La Roda, Albacete, Castilla-La Mancha, España", "municipio"), tuple(enc)
+    assert con.execute("SELECT COUNT(*) FROM municipios_geo WHERE provincia='Madrid'").fetchone()[0] == 0, "Madrid no va por municipio"
     print("OK sedes:", sedes)
 
     # --- 2) segunda pasada con un cambio de hora: debe registrarse
@@ -213,7 +247,7 @@ def main():
     assert contar(con, "SELECT COUNT(*) FROM partidos") == 16, "no debe duplicar partidos"
     print("OK cambios detectados:", [tuple(c) for c in cam])
 
-    assert len(consultas) == 1, "las sedes ya geolocalizadas no deben volver a consultarse"
+    assert len(consultas) == 2, "las sedes y municipios ya geolocalizados no deben volver a consultarse"
 
     # --- 2b) exportación para la web
     config.DIR_EXPORT = Path(tempfile.mkdtemp())
@@ -231,13 +265,13 @@ def main():
     assert len(x["local"]["ultimos"]) == 2 and x["local"]["ultimos"][0]["gano"] is True, x["local"]["ultimos"]
     assert len(x["enfrentamientos"]) == 2 and x["enfrentamientos"][0]["puntos_local"] == 80
     assert x["arbitros"] == ["GARCIA MARTIN, GUILLERMO", "FRANCO CASILLAS, JUAN"]
-    assert x["sede"]["provincia"] == "Albacete" and x["sede"]["lat"] is None
+    assert x["sede"]["provincia"] == "Albacete" and x["sede"]["lat"] == 39.2087 and x["sede"]["precision"] == "municipio"
     y = por_id["1032"]
     assert y["sede"]["municipio"] == "Las Rozas de Madrid" and y["sede"]["lat"] == 40.4967 and y["sede"]["habitual"] is False
     z = por_id["1042"]                                 # local = equipo 3, que juega en 1032 (Madrid)
     assert z["sede"] and z["sede"]["habitual"] is True and z["sede"]["municipio"] == "Las Rozas de Madrid", z["sede"]
     assert isinstance(x["cambios_recientes"], list)
-    assert meta["provincias"] == ["Albacete", "Madrid"] and meta["con_coordenadas"] >= 3, meta
+    assert meta["provincias"] == ["Albacete", "Madrid"] and meta["con_coordenadas"] == 8, meta     # ahora todos tienen coordenadas
     assert json.loads((config.DIR_EXPORT / "partidos.json").read_text(encoding="utf-8"))[0]["id"]
     assert json.loads((config.DIR_EXPORT / "meta.json").read_text(encoding="utf-8"))["partidos"] == 8
     print("OK exportación:", meta["partidos"], "partidos,", meta["con_coordenadas"], "con coordenadas")

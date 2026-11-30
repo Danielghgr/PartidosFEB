@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS sedes (
     precision TEXT,                      -- 'manual' | 'pabellon' | 'municipio' | 'ninguna' | NULL (pendiente)
     actualizado TEXT
 );
+CREATE TABLE IF NOT EXISTS municipios_geo (
+    clave TEXT PRIMARY KEY, municipio TEXT, provincia TEXT, lat REAL, lon REAL,
+    precision TEXT,                      -- 'municipio' | 'manual' | 'ninguna'
+    encontrado TEXT,                     -- nombre con el que lo encontró el buscador (para revisar homónimos)
+    actualizado TEXT
+);
 CREATE TABLE IF NOT EXISTS clasificacion (
     competicion_id INTEGER, temporada TEXT, grupo TEXT, jornada INTEGER, id_equipo TEXT,
     equipo TEXT, posicion INTEGER, pj INTEGER, pg INTEGER, pp INTEGER, pf INTEGER, pc INTEGER,

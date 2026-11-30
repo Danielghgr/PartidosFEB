@@ -159,6 +159,7 @@ def procesar_sedes(con, stats):
     if pend and config.GEOLOCALIZAR:
         print(f"\n=== Geolocalizando {pend} sedes ({', '.join(config.PROVINCIAS_GEOLOCALIZAR)}) ===")
     stats["geo_ok"], stats["geo_fallo"] = lugares.geolocalizar(con, t)
+    stats["municipios"] = lugares.procesar_municipios(con, t)
 
 
 def main():
@@ -202,6 +203,14 @@ def main():
     print(f"  Partidos distintos: {len(stats['ids'])} | fichas: {stats['fichas']} | errores: {stats['errores']}")
     print(f"  Sedes: {stats.get('sedes', 0)} | geolocalizadas ahora: {stats.get('geo_ok', 0)} | "
           f"sin resultado: {stats.get('geo_fallo', 0)} | correcciones manuales aplicadas: {stats.get('manuales', 0)}")
+    mu = stats.get("municipios")
+    if mu:
+        print(f"  Municipios fuera de Madrid: {mu['hechos']} nuevos, {mu['fallidos']} sin resultado, "
+              f"{mu['manuales']} manuales, {mu['sedes']} sedes actualizadas")
+        if mu["atipicos"]:
+            print(f"  REVISAR ({len(mu['atipicos'])} municipios lejos del resto de su provincia; ¿homónimo?):")
+            for (m, prov), d in sorted(mu["atipicos"].items(), key=lambda kv: -kv[1])[:10]:
+                print(f"    - {m} ({prov}): a {d} km")
     if stats["avisos"]:
         print(f"  Avisos ({len(stats['avisos'])}):")
         for a in stats["avisos"][:15]:

@@ -82,3 +82,23 @@ en cada ejecución (el repositorio no crece). `data/lugares_manual.csv` SÍ debe
    Así tu correo no queda publicado en el código.
 5. Pestaña Actions > "Actualizar datos y publicar web" > Run workflow > modo **completo** (la primera vez, ~20-30 min).
 6. Cuando termine en verde, la web estará en https://TU_USUARIO.github.io/NOMBRE_DEL_REPOSITORIO/
+
+## Geolocalización: dos niveles de precisión
+- **Comunidad de Madrid**: coordenadas de cada pabellón (`precision` = `manual` o `pabellon`). Se corrigen en `data/lugares_manual.csv`.
+- **Resto de España**: coordenadas del centro del municipio (`precision` = `municipio`), buscadas una sola vez por municipio
+  y guardadas en la tabla `municipios_geo`. Se corrigen en `data/municipios_manual.csv` (columnas `municipio;provincia;coordenadas`).
+- Al final de `actualizar.py` se listan los municipios que quedan muy lejos del resto de su provincia (posibles homónimos mal
+  resueltos). `revisar_sedes.py` genera las dos plantillas de revisión, con esos casos dudosos primero.
+- Si los CSV se usan en GitHub Actions, hay que subirlos a la rama principal (`data/`), igual que `lugares_manual.csv`.
+- En la web, "Cerca de mí" funciona en toda España: en Madrid la distancia es al pabellón y fuera de Madrid es
+  aproximada (se muestra con "~").
+
+## Vista de mapa
+- Selector Lista | Mapa. El mapa usa los MISMOS filtros que la lista (día, hora, provincia, municipio, competición, árbitro…).
+- Un marcador por ubicación con el número de partidos; al pulsarlo se listan los partidos (día, hora, equipos, competición)
+  con enlace a la ficha de la FEB. Marcador sólido = pabellón exacto; borde discontinuo = centro del municipio (aproximado).
+- Con "Cerca de mí" se dibuja tu posición y el círculo del radio elegido.
+- Los partidos sin coordenadas no aparecen en el mapa; se indica cuántos son.
+- Leaflet 1.9.4 y leaflet.markercluster 1.5.3 van incluidos en web/vendor/leaflet (sin CDN) y solo se cargan al abrir el mapa.
+- Teselas: OpenStreetMap (https://tile.openstreetmap.org). Su servidor público es gratuito pero pensado para uso moderado;
+  si la web tuviera mucho tráfico habría que pasar a un proveedor con plan gratuito (MapTiler, Stadia, Carto...).

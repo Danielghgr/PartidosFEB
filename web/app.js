@@ -110,6 +110,25 @@ function agruparPorDia(lista) {
   }
   return grupos;
 }
+function agruparPorUbicacion(lista) {
+  // Un grupo por punto del mapa (coordenadas), con todos los partidos que se juegan ahí.
+  const puntos = new Map();
+  let sinUbicacion = 0;
+  for (const p of lista) {
+    const s = p.sede;
+    if (!s || s.lat == null || s.lon == null) { sinUbicacion++; continue; }
+    const k = Number(s.lat).toFixed(5) + "," + Number(s.lon).toFixed(5);
+    let g = puntos.get(k);
+    if (!g) {
+      g = { lat: s.lat, lon: s.lon, municipio: s.municipio, partidos: [], pistas: new Set(), aprox: true };
+      puntos.set(k, g);
+    }
+    g.partidos.push(p);
+    g.pistas.add(s.pista);
+    if (s.precision !== "municipio") g.aprox = false;     // el punto es aproximado solo si todas sus sedes lo son
+  }
+  return { grupos: [...puntos.values()], sinUbicacion };
+}
 function contarFiltros(f) {
   return (f.desde || f.hasta ? 1 : 0) + (f.franjas.length || f.horaDesde || f.horaHasta ? 1 : 0) +
     (f.provincia ? 1 : 0) + (f.municipio ? 1 : 0) + (f.comps.length ? 1 : 0) + (f.generos.length ? 1 : 0) +
@@ -117,7 +136,7 @@ function contarFiltros(f) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { normalizar, bonito, tokensArbitro, arbitroCoincide, minutos, rangoPreset, distanciaKm, filtrar, agruparPorDia, contarFiltros,
+  module.exports = { agruparPorUbicacion, normalizar, bonito, tokensArbitro, arbitroCoincide, minutos, rangoPreset, distanciaKm, filtrar, agruparPorDia, contarFiltros,
                      filtrosPorDefecto, sumarDias, FRANJAS };
 }
 
@@ -128,7 +147,9 @@ if (typeof document !== "undefined") {
   (function () {
     const $ = (id) => document.getElementById(id);
     const POR_PAGINA = 120;
-    const estado = { partidos: [], meta: null, f: filtrosPorDefecto(), pos: null, limite: POR_PAGINA };
+    const estado = { partidos: [], meta: null, f: filtrosPorDefecto(), pos: null, limite: POR_PAGINA, vista: "lista", tokenMapa: 0 };
+    const mapaState = { cargando: null, map: null, cluster: null, extra: null };
+    if (window.FEB_TEST) window.__feb = { estado, mapaState };
 
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -191,20 +212,109 @@ if (typeof document !== "undefined") {
             <span class="vs">vs</span>${esc(p.visitante.nombre)}<i class="pos">${p.visitante.pos ? p.visitante.pos + "º" : ""}</i></div>
           <div class="meta">${esc(c.nombre)}${grupo}${p.jornada ? ` · J${p.jornada}` : ""}</div>
           ${lineaArb}
-          <div class="sede">${s ? `📍 ${esc(s.pista)} · ${esc(s.municipio)}` : "Sede por confirmar"}${p._dist != null ? `<span class="dist">${p._dist.toFixed(1)} km</span>` : ""}
+          <div class="sede">${s ? `📍 ${esc(s.pista)} · ${esc(s.municipio)}` : "Sede por confirmar"}${p._dist != null ? `<span class="dist">${s && s.precision === "municipio" ? "~" + Math.round(p._dist) : p._dist.toFixed(1)} km</span>` : ""}
             ${cambio ? '<span class="etiqueta aviso">Cambio reciente</span>' : ""}${s && s.habitual ? '<span class="etiqueta info">Sede estimada</span>' : ""}</div>
         </div>
       </summary>${detalle(p)}</details></article>`;
+    }
+
+    /* ---------- mapa ---------- */
+    const fmtDiaCorto = (s) => new Intl.DateTimeFormat("es-ES", { weekday: "short", day: "numeric", month: "short" }).format(desdeISO(s));
+
+    function cargarLeaflet() {
+      if (window.L && window.L.markerClusterGroup) return Promise.resolve();
+      if (mapaState.cargando) return mapaState.cargando;
+      const css = (href) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; document.head.appendChild(l); };
+      const js = (src) => new Promise((ok, ko) => {
+        const e = document.createElement("script"); e.src = src; e.onload = ok; e.onerror = () => ko(new Error("No se pudo cargar " + src));
+        document.head.appendChild(e);
+      });
+      css("vendor/leaflet/leaflet.css"); css("vendor/leaflet/MarkerCluster.css");
+      mapaState.cargando = js("vendor/leaflet/leaflet.js").then(() => js("vendor/leaflet/leaflet.markercluster.js"))
+        .catch((e) => { mapaState.cargando = null; throw e; });
+      return mapaState.cargando;
+    }
+    function crearMapa() {
+      const m = L.map("mapa", { zoomControl: true }).setView([40.2, -3.7], 6);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(m);
+      mapaState.map = m;
+      mapaState.cluster = L.markerClusterGroup({
+        showCoverageOnHover: false, maxClusterRadius: 45,
+        // el número del grupo es la suma de PARTIDOS, no de pabellones
+        iconCreateFunction: (c) => L.divIcon({
+          html: `<div>${c.getAllChildMarkers().reduce((a, mk) => a + mk.options.numPartidos, 0)}</div>`,
+          className: "cluster-pin", iconSize: [40, 40] }),
+      });
+      m.addLayer(mapaState.cluster);
+      mapaState.extra = L.layerGroup().addTo(m);
+    }
+    function contenidoPopup(g) {
+      const unaPista = g.pistas.size === 1;
+      const cab = unaPista ? `${esc([...g.pistas][0])} · ${esc(g.municipio)}` : esc(g.municipio);
+      const lineas = g.partidos.map((p) =>
+        `<li><strong>${esc(fmtDiaCorto(p.fecha))} · ${esc(p.hora || "–")}</strong><br>${esc(p.local.nombre)} vs ${esc(p.visitante.nombre)}<br>` +
+        `<small>${esc(p.competicion.nombre)}${unaPista ? "" : " · " + esc(p.sede.pista)}</small> · ` +
+        `<a href="${esc(p.url)}" target="_blank" rel="noopener">Ficha</a></li>`).join("");
+      return `<div class="popup"><h3>${cab}</h3>${g.aprox ? '<p class="nota">Ubicación aproximada (centro del municipio)</p>' : ""}<ul>${lineas}</ul></div>`;
+    }
+    function marcador(g) {
+      const n = g.partidos.length;
+      const mk = L.marker([g.lat, g.lon], {
+        icon: L.divIcon({ className: "pin " + (g.aprox ? "aprox" : "exacto"), html: String(n), iconSize: [30, 30] }),
+        numPartidos: n, title: `${g.municipio}: ${n} ${n === 1 ? "partido" : "partidos"}`,
+      });
+      mk.bindPopup(contenidoPopup(g), { maxWidth: 300, maxHeight: 280 });
+      return mk;
+    }
+    function pintarMapa(lista) {
+      const { grupos, sinUbicacion } = agruparPorUbicacion(lista);
+      mapaState.cluster.clearLayers();
+      mapaState.extra.clearLayers();
+      mapaState.cluster.addLayers(grupos.map(marcador));
+      let limites = null;
+      if (estado.f.cerca && estado.pos) {
+        const centro = [estado.pos.lat, estado.pos.lon];
+        L.circleMarker(centro, { radius: 7, color: "#fff", weight: 2, fillColor: "#1971c2", fillOpacity: 1 })
+          .bindTooltip("Tu ubicación").addTo(mapaState.extra);
+        const circulo = L.circle(centro, { radius: estado.f.radio * 1000, color: "#1971c2", weight: 1, fillOpacity: 0.06 }).addTo(mapaState.extra);
+        limites = circulo.getBounds();
+      } else if (grupos.length) {
+        limites = L.latLngBounds(grupos.map((g) => [g.lat, g.lon]));
+      }
+      if (limites) mapaState.map.fitBounds(limites, { padding: [30, 30], maxZoom: 15 });
+      const enMapa = lista.length - sinUbicacion;
+      $("mapaInfo").textContent = !lista.length ? "No hay partidos con estos filtros."
+        : `${enMapa} ${enMapa === 1 ? "partido" : "partidos"} en ${grupos.length} ${grupos.length === 1 ? "ubicación" : "ubicaciones"}` +
+          (sinUbicacion ? ` · ${sinUbicacion} sin ubicación en el mapa (sede por confirmar)` : "");
+    }
+    async function renderMapa(lista) {
+      const token = ++estado.tokenMapa;
+      $("lista").hidden = true; $("btnMas").hidden = true; $("mapaWrap").hidden = false;
+      try { await cargarLeaflet(); }
+      catch (e) {
+        $("mapaInfo").textContent = "No se ha podido cargar el mapa. Comprueba tu conexión e inténtalo de nuevo.";
+        if (window.console) console.error(e);
+        return;
+      }
+      if (token !== estado.tokenMapa || estado.vista !== "mapa") return;   // llegó otra petición más reciente
+      if (!mapaState.map) crearMapa();
+      mapaState.map.invalidateSize();
+      pintarMapa(lista);
+    }
+    function cambiarVista(vista) {
+      estado.vista = vista;
+      pulsar($("btnVistaLista"), vista === "lista"); pulsar($("btnVistaMapa"), vista === "mapa");
+      if (vista === "lista") { estado.tokenMapa++; $("mapaWrap").hidden = true; $("lista").hidden = false; }
+      render();
     }
 
     /* ---------- render ---------- */
     function render() {
       const f = estado.f, hoy = hoyISO();
       const lista = filtrar(estado.partidos, f, estado.pos);
-      const visibles = lista.slice(0, estado.limite);
-      $("lista").innerHTML = agruparPorDia(visibles).map(([dia, ps]) =>
-        `<h2 class="dia">${esc(fmtDia(dia))}</h2>` + ps.map((p) => tarjeta(p, hoy, f)).join("")).join("");
-      $("btnMas").hidden = lista.length <= estado.limite;
       let txt = lista.length === 1 ? "1 partido" : `${lista.length} partidos`;
       if (!lista.length) {
         txt = "No hay partidos con estos filtros. Prueba a ampliar las fechas, la hora o la zona.";
@@ -215,6 +325,11 @@ if (typeof document !== "undefined") {
       const n = contarFiltros(f);
       $("nFiltros").hidden = n === 0;
       $("nFiltros").textContent = n;
+      if (estado.vista === "mapa") { renderMapa(lista); return; }
+      const visibles = lista.slice(0, estado.limite);
+      $("lista").innerHTML = agruparPorDia(visibles).map(([dia, ps]) =>
+        `<h2 class="dia">${esc(fmtDia(dia))}</h2>` + ps.map((p) => tarjeta(p, hoy, f)).join("")).join("");
+      $("btnMas").hidden = lista.length <= estado.limite;
     }
     function refrescar() { estado.limite = POR_PAGINA; render(); }
 
@@ -246,7 +361,7 @@ if (typeof document !== "undefined") {
       navigator.geolocation.getCurrentPosition((r) => {
         estado.pos = { lat: r.coords.latitude, lon: r.coords.longitude };
         estado.f.cerca = true; pulsar(btn, true);
-        msg.textContent = "Solo se muestran partidos con ubicación conocida (de momento, la Comunidad de Madrid). Tu posición no sale de tu dispositivo.";
+        msg.textContent = "En la Comunidad de Madrid la distancia es al pabellón; en el resto de España es hasta el centro del municipio y es aproximada (~). Tu posición no sale de tu dispositivo.";
         refrescar();
       }, () => { msg.textContent = "No se pudo obtener tu ubicación. Revisa los permisos del navegador."; },
       { timeout: 10000, maximumAge: 300000 });
@@ -284,6 +399,8 @@ if (typeof document !== "undefined") {
         alternar(f().comps, id); pulsar(b, f().comps.includes(id)); refrescar();
       });
       $("btnReset").addEventListener("click", reset);
+      $("btnVistaLista").addEventListener("click", () => cambiarVista("lista"));
+      $("btnVistaMapa").addEventListener("click", () => cambiarVista("mapa"));
       $("btnMas").addEventListener("click", () => { estado.limite += POR_PAGINA; render(); });
     }
 

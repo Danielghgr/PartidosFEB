@@ -88,15 +88,27 @@
       <button type="button" id="btnReset" class="enlace">Quitar todos los filtros</button>
     </details>
 
+    <div class="vista" role="group" aria-label="Forma de ver los partidos">
+      <button type="button" id="btnVistaLista" class="chip" aria-pressed="true">Lista</button>
+      <button type="button" id="btnVistaMapa" class="chip" aria-pressed="false">🗺️ Mapa</button>
+    </div>
     <p id="estado" class="estado" aria-live="polite"></p>
     <div id="lista"></div>
     <button type="button" id="btnMas" class="mas" hidden>Mostrar más partidos</button>
+    <section id="mapaWrap" hidden>
+      <p id="mapaInfo" class="nota"></p>
+      <div id="mapa" role="region" aria-label="Mapa de partidos"></div>
+      <p class="leyenda"><span class="muestra exacto"></span> Pabellón (ubicación exacta, Comunidad de Madrid)
+        <span class="muestra aprox"></span> Centro del municipio (ubicación aproximada)</p>
+    </section>
   </main>
 
   <footer class="pie">
     <p>Datos de la <a href="https://baloncestoenvivo.feb.es" target="_blank" rel="noopener">Federación Española de Baloncesto</a>.
       Proyecto independiente, sin relación oficial con la FEB. Horarios, pabellones y designaciones pueden cambiar:
       confirma siempre en la web oficial del partido antes de desplazarte.</p>
+    <p>El mapa usa teselas de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>:
+      sus servidores reciben la dirección IP de quien abre el mapa, como en cualquier web con mapas.</p>
   </footer>
 
   <noscript><p class="estado">Esta página necesita JavaScript para mostrar los partidos.</p></noscript>

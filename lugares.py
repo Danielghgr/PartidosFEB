@@ -146,14 +146,14 @@ def plantilla_revision(con, ruta, provincias=None):
 
 # ---------------------------------------------------------- geolocalización
 def consultar_nominatim(consulta):
-    """(lat, lon) del primer resultado, o None si no hay. Lanza excepción si falla la red."""
+    """(lat, lon, nombre_encontrado) del primer resultado, o None si no hay. Lanza excepción si falla la red."""
     time.sleep(config.NOMINATIM_PAUSA)
     r = requests.get(config.NOMINATIM_URL, timeout=30,
                      params={"q": consulta, "format": "jsonv2", "limit": 1, "countrycodes": "es"},
                      headers={"User-Agent": config.USER_AGENT})
     r.raise_for_status()
     datos = r.json()
-    return (float(datos[0]["lat"]), float(datos[0]["lon"])) if datos else None
+    return (float(datos[0]["lat"]), float(datos[0]["lon"]), datos[0].get("display_name", "")) if datos else None
 
 
 def _dentro_de_madrid(lat, lon):
@@ -180,7 +180,7 @@ def geolocalizar(con, ahora):
             for consulta, precision in intentos:
                 coords = consultar_nominatim(consulta)
                 if coords and _dentro_de_madrid(*coords):
-                    resultado = (*coords, precision)
+                    resultado = (coords[0], coords[1], precision)
                     break
         except Exception as e:  # red caída: se deja pendiente para la próxima ejecución
             print(f"  geolocalización de '{s['pista']}': {e}")
@@ -195,3 +195,159 @@ def geolocalizar(con, ahora):
             fallidas += 1
         con.commit()
     return hechas, fallidas
+
+
+# ===================================================================== municipios (fuera de Madrid)
+def _dentro_de_espana(lat, lon):
+    b = config.BBOX_ESPANA
+    return b["lat"][0] <= lat <= b["lat"][1] and b["lon"][0] <= lon <= b["lon"][1]
+
+
+def _clave_municipio(municipio, provincia):
+    return f"{clave(municipio)}|{clave(provincia)}"
+
+
+def _provincias_pabellon_sql():
+    marcas = ",".join("?" * len(config.PROVINCIAS_GEOLOCALIZAR))
+    return marcas, list(config.PROVINCIAS_GEOLOCALIZAR)
+
+
+def aplicar_manuales_municipios(con, ahora):
+    """data/municipios_manual.csv (municipio;provincia;coordenadas). Tiene prioridad sobre el buscador."""
+    ruta = config.ARCHIVO_MUNICIPIOS_MANUAL
+    if not ruta.exists():
+        return 0
+    n = 0
+    for fila in _leer_csv_manual(ruta):
+        coords = _coordenadas(fila)
+        municipio, provincia = (fila.get("municipio") or "").strip(), (fila.get("provincia") or "").strip()
+        if not coords or not municipio:
+            continue
+        existentes = con.execute("SELECT clave, provincia FROM municipios_geo").fetchall()
+        destino = [e["clave"] for e in existentes
+                   if e["clave"].split("|")[0] == clave(municipio) and (not provincia or e["provincia"] == provincia)]
+        if not destino and provincia:
+            destino = [_clave_municipio(municipio, provincia)]
+        for k in destino:
+            con.execute(
+                "INSERT INTO municipios_geo (clave, municipio, provincia, lat, lon, precision, encontrado, actualizado) "
+                "VALUES (?,?,?,?,?, 'manual', 'manual', ?) ON CONFLICT(clave) DO UPDATE SET lat=excluded.lat, "
+                "lon=excluded.lon, precision='manual', encontrado='manual', actualizado=excluded.actualizado",
+                (k, municipio, provincia, coords[0], coords[1], ahora))
+            n += 1
+    con.commit()
+    return n
+
+
+def geolocalizar_municipios(con, ahora):
+    """Busca (una sola vez por municipio) las coordenadas de los municipios de las sedes que no están en
+    las provincias con precisión de pabellón. Devuelve (hechos, sin_resultado)."""
+    if not config.GEOLOCALIZAR_MUNICIPIOS:
+        return 0, 0
+    marcas, params = _provincias_pabellon_sql()
+    existentes = {r["clave"] for r in con.execute("SELECT clave FROM municipios_geo")}
+    filas = con.execute(
+        f"SELECT DISTINCT municipio, provincia FROM sedes WHERE municipio IS NOT NULL AND municipio != '' "
+        f"AND provincia IS NOT NULL AND provincia NOT IN ({marcas}) ORDER BY provincia, municipio", params).fetchall()
+    hechos = fallidos = 0
+    for r in filas:
+        k = _clave_municipio(r["municipio"], r["provincia"])
+        if k in existentes:
+            continue
+        resultado = None
+        try:
+            for consulta in (f"{r['municipio']}, {r['provincia']}, España", f"{r['municipio']}, España"):
+                res = consultar_nominatim(consulta)
+                if res and _dentro_de_espana(res[0], res[1]):
+                    resultado = (res[0], res[1], res[2] if len(res) > 2 else "")
+                    break
+        except Exception as e:   # red caída o límite de peticiones: queda pendiente para la próxima ejecución
+            print(f"  geolocalización de {r['municipio']} ({r['provincia']}): {e}")
+            fallidos += 1
+            continue
+        if resultado:
+            con.execute("INSERT OR REPLACE INTO municipios_geo VALUES (?,?,?,?,?,?,?,?)",
+                        (k, r["municipio"], r["provincia"], resultado[0], resultado[1], "municipio", resultado[2], ahora))
+            hechos += 1
+        else:
+            con.execute("INSERT OR REPLACE INTO municipios_geo VALUES (?,?,?,?,?,?,?,?)",
+                        (k, r["municipio"], r["provincia"], None, None, "ninguna", "", ahora))
+            fallidos += 1
+        con.commit()
+    return hechos, fallidos
+
+
+def propagar_municipios(con):
+    """Copia las coordenadas del municipio a las sedes que no tienen otras mejores (manual o de pabellón)."""
+    n = 0
+    for m in con.execute("SELECT municipio, provincia, lat, lon FROM municipios_geo WHERE lat IS NOT NULL").fetchall():
+        cur = con.execute(
+            "UPDATE sedes SET lat=?, lon=?, precision='municipio' WHERE municipio=? AND provincia=? "
+            "AND (precision IS NULL OR precision IN ('municipio', 'ninguna'))",
+            (m["lat"], m["lon"], m["municipio"], m["provincia"]))
+        n += cur.rowcount
+    con.commit()
+    return n
+
+
+def detectar_atipicos(con, umbral_km=None):
+    """Municipios muy lejos de la mediana de su provincia (típico de un homónimo mal resuelto)."""
+    import statistics
+    from math import asin, cos, radians, sin, sqrt
+    umbral_km = umbral_km or config.UMBRAL_ATIPICO_KM
+
+    def km(a, b):
+        la1, lo1, la2, lo2 = map(radians, (a[0], a[1], b[0], b[1]))
+        h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
+        return 2 * 6371 * asin(sqrt(h))
+
+    por_prov = {}
+    for m in con.execute("SELECT municipio, provincia, lat, lon FROM municipios_geo WHERE lat IS NOT NULL"):
+        por_prov.setdefault(m["provincia"], []).append(m)
+    atipicos = {}
+    for prov, ms in por_prov.items():
+        if len(ms) < 4:
+            continue
+        mediana = (statistics.median(m["lat"] for m in ms), statistics.median(m["lon"] for m in ms))
+        for m in ms:
+            d = km(mediana, (m["lat"], m["lon"]))
+            if d > umbral_km:
+                atipicos[(m["municipio"], prov)] = round(d)
+    return atipicos
+
+
+def procesar_municipios(con, ahora):
+    """Flujo completo: correcciones manuales -> buscador -> propagar a las sedes -> avisos."""
+    manuales = aplicar_manuales_municipios(con, ahora)
+    hechos, fallidos = geolocalizar_municipios(con, ahora)
+    sedes = propagar_municipios(con)
+    return {"manuales": manuales, "hechos": hechos, "fallidos": fallidos, "sedes": sedes,
+            "atipicos": detectar_atipicos(con)}
+
+
+def plantilla_municipios(con, ruta):
+    """CSV con los municipios geolocalizados para revisar (primero los dudosos). No sobrescribe un archivo existente."""
+    if ruta.exists():
+        return False
+    atipicos = detectar_atipicos(con)
+    filas = con.execute("SELECT municipio, provincia, lat, lon, precision, encontrado FROM municipios_geo").fetchall()
+
+    def prioridad(m):
+        if (m["municipio"], m["provincia"]) in atipicos:
+            return 0
+        return 1 if m["lat"] is None else 2
+
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["municipio", "provincia", "aviso", "encontrado_como", "coordenadas_actuales",
+                    "ver_en_mapa", "buscar_en_mapa", "coordenadas"])
+        for m in sorted(filas, key=lambda m: (prioridad(m), m["provincia"] or "", m["municipio"] or "")):
+            actual = f"{m['lat']:.6f},{m['lon']:.6f}" if m["lat"] is not None else ""
+            aviso = (f"a {atipicos[(m['municipio'], m['provincia'])]} km del resto de la provincia"
+                     if (m["municipio"], m["provincia"]) in atipicos else ("sin resultado" if m["lat"] is None else ""))
+            w.writerow([m["municipio"], m["provincia"], aviso, m["encontrado"] or "", actual,
+                        f"https://www.google.com/maps?q={actual}" if actual else "",
+                        "https://www.google.com/maps/search/?api=1&query=" + quote(f"{m['municipio']} {m['provincia']}"),
+                        ""])
+    return True

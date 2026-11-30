@@ -68,3 +68,11 @@ ARCHIVO_LUGARES_MANUAL = DIR_DATOS / "lugares_manual.csv"
 DIR_EXPORT = RAIZ / "web" / "data"   # la web lee los JSON de aquí
 EXPORT_DIAS = 30            # se exportan los partidos programados de los próximos N días
 EXPORT_ULTIMOS = 5          # últimos resultados de cada equipo
+
+# --- Geolocalización de municipios (provincias fuera de PROVINCIAS_GEOLOCALIZAR) -------------
+# Las provincias de PROVINCIAS_GEOLOCALIZAR (Madrid) tienen coordenadas de cada pabellón.
+# El resto de sedes apuntan al centro de su municipio (precisión "municipio").
+GEOLOCALIZAR_MUNICIPIOS = True
+BBOX_ESPANA = {"lat": (27.4, 44.0), "lon": (-18.6, 5.0)}      # incluye Canarias, Baleares, Ceuta y Melilla
+ARCHIVO_MUNICIPIOS_MANUAL = DIR_DATOS / "municipios_manual.csv"
+UMBRAL_ATIPICO_KM = 300     # aviso si un municipio queda a más de N km de la mediana de su provincia
