@@ -277,9 +277,9 @@ if (typeof document !== "undefined") {
       let limites = null;
       if (estado.f.cerca && estado.pos) {
         const centro = [estado.pos.lat, estado.pos.lon];
-        L.circleMarker(centro, { radius: 7, color: "#fff", weight: 2, fillColor: "#1971c2", fillOpacity: 1 })
+        L.circleMarker(centro, { radius: 7, color: "#e8d8c9", weight: 3, fillColor: "#4b607f", fillOpacity: 1 })
           .bindTooltip("Tu ubicación").addTo(mapaState.extra);
-        const circulo = L.circle(centro, { radius: estado.f.radio * 1000, color: "#1971c2", weight: 1, fillOpacity: 0.06 }).addTo(mapaState.extra);
+        const circulo = L.circle(centro, { radius: estado.f.radio * 1000, color: "#4b607f", weight: 2, dashArray: "6 6", fillColor: "#4b607f", fillOpacity: 0.08 }).addTo(mapaState.extra);
         limites = circulo.getBounds();
       } else if (grupos.length) {
         limites = L.latLngBounds(grupos.map((g) => [g.lat, g.lon]));

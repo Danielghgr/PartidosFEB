@@ -5,16 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Partidos de baloncesto FEB</title>
   <meta name="description" content="Encuentra partidos de baloncesto de la FEB (Primera, Segunda y Tercera FEB, ligas femeninas y Liga U) por municipio, fecha y horario.">
-  <meta name="theme-color" content="#e8590c">
+  <meta name="theme-color" content="#4b607f">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="cabecera">
-    <h1>Partidos de baloncesto FEB</h1>
-    <p id="actualizado" class="sub">Cargando datos…</p>
+    <img class="logo" src="icons/icon-192.png" alt="" width="44" height="44">
+    <div>
+      <h1>Partidos de baloncesto FEB</h1>
+      <p id="actualizado" class="sub">Cargando datos…</p>
+    </div>
   </header>
 
   <main>
@@ -98,8 +102,10 @@
     <section id="mapaWrap" hidden>
       <p id="mapaInfo" class="nota"></p>
       <div id="mapa" role="region" aria-label="Mapa de partidos"></div>
-      <p class="leyenda"><span class="muestra exacto"></span> Pabellón (ubicación exacta, Comunidad de Madrid)
-        <span class="muestra aprox"></span> Centro del municipio (ubicación aproximada)</p>
+      <p class="leyenda">
+        <span class="item"><span class="muestra exacto"></span>Pabellón (ubicación exacta, Comunidad de Madrid)</span>
+        <span class="item"><span class="muestra aprox"></span>Centro del municipio (ubicación aproximada)</span>
+      </p>
     </section>
   </main>
 
